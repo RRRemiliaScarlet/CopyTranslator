@@ -5,6 +5,7 @@ import {
   TranslateError,
 } from "./types";
 import { OpenAIConfig } from "./types";
+import { askAiPrompt, defaultEffort, isOfficialDeepSeek, isOfficialOpenAI, reasoningEfforts, responsesModels } from "./openai-models";
 import * as http from "http";
 import * as https from "https";
 
@@ -152,7 +153,49 @@ export interface OpenAIChatResponse {
   };
 }
 
+interface ResponsesResult {
+  status?: string;
+  incomplete_details?: { reason?: string };
+  output?: Array<{
+    type: string;
+    role?: string;
+    content?: Array<{ type: string; text?: string }>;
+  }>;
+}
+
+function responsesText(data: ResponsesResult): string {
+  if (data?.status === "incomplete" && data.incomplete_details?.reason === "max_output_tokens") {
+    throw new Error("输出额度不足 (max_output_tokens)：请增大最大 Token 数或降低推理等级。");
+  }
+  if (data?.status !== "completed" || !Array.isArray(data.output)) {
+    throw new Error("Responses API 未返回完整译文。");
+  }
+  const parts: string[] = [];
+  for (const item of data.output) {
+    if (item?.type !== "message" || item.role !== "assistant" || !Array.isArray(item.content)) continue;
+    for (const part of item.content) {
+      if (part?.type === "refusal") throw new Error("模型拒绝了本次翻译请求。");
+      if (part?.type === "output_text" && typeof part.text === "string") parts.push(part.text);
+    }
+  }
+  const text = parts.join("").trim();
+  if (!text) throw new Error("Responses API 未返回译文 (output_text)。");
+  return text;
+}
+
+// Never expose the Axios error object: it contains the Authorization header and prompt.
+function httpError(status: number, detail?: { code?: unknown; param?: unknown }): Error {
+  const fields = [`HTTP ${status}`];
+  for (const [key, value] of [["code", detail?.code], ["param", detail?.param]]) {
+    if (typeof value === "string" && /^[a-z][a-z0-9_.]{0,63}$/.test(value)) {
+      fields.push(`${key}=${value}`);
+    }
+  }
+  return new Error(`API_SERVER_ERROR (${fields.join(", ")})`);
+}
+
 export class OpenAI extends BaseTranslator<OpenAIConfig> {
+  readonly supportsAskAI = true;
   name: string = "openai";
 
   /** Translator lang to language name */
@@ -169,16 +212,18 @@ export class OpenAI extends BaseTranslator<OpenAIConfig> {
     model: "gpt-3.5-turbo",
     prompt: DEFAULT_PROMPT,
     temperature: 0.3,
+    reasoningEffort: defaultEffort,
     maxTokens: 2000,
   };
 
   constructor(options: { axios: any; config: any }) {
-    super(options.axios);
+    super({ axios: options.axios });
     
     // 处理从配置系统传来的配置，字符串值需要转换
     if (options.config) {
       this.config.apiBase = options.config.apiBase || this.config.apiBase;
       this.config.apiKey = options.config.apiKey || "";
+      this.config.fastMode = options.config.fastMode === true;
       this.config.model = options.config.model || this.config.model;
       
       // 如果用户提供了自定义提示词，使用它；"default" 表示使用默认提示词
@@ -187,9 +232,12 @@ export class OpenAI extends BaseTranslator<OpenAIConfig> {
       }
       
       // 将字符串转换为数字
-      if (options.config.temperature) {
+      if (options.config.temperature != null) {
         const temp = parseFloat(options.config.temperature);
         this.config.temperature = isNaN(temp) ? 0.3 : temp;
+      }
+      if (reasoningEfforts.includes(options.config.reasoningEffort)) {
+        this.config.reasoningEffort = options.config.reasoningEffort;
       }
       
       if (options.config.maxTokens) {
@@ -218,35 +266,30 @@ export class OpenAI extends BaseTranslator<OpenAIConfig> {
     return actualPrompt
       .replace(/{from}/g, fromLang)
       .replace(/{to}/g, toLang)
-      .replace(/{text}/g, text);
+      .replace(/{text}/g, () => text);
   }
 
   /**
    * 调用 OpenAI 兼容 API
    */
   private async callOpenAI(
-    messages: OpenAIChatMessage[],
+    prompt: string,
     config: OpenAIConfig
-  ): Promise<OpenAIChatResponse> {
-    const apiUrl = config.apiBase.endsWith("/")
-      ? `${config.apiBase}chat/completions`
-      : `${config.apiBase}/chat/completions`;
-
-    const requestData: OpenAIChatRequest = {
-      model: config.model || "gpt-3.5-turbo",
-      messages: messages,
-      temperature: config.temperature !== undefined ? config.temperature : 0.3,
-      max_tokens: config.maxTokens !== undefined ? config.maxTokens : 2000,
-      stream: false,
-    };
-
-    const url = new URL(apiUrl);
+  ): Promise<string> {
+    const model = config.model || "gpt-3.5-turbo";
+    const official = isOfficialOpenAI(config.apiBase);
+    const fast = official && config.fastMode ? { service_tier: "fast" } : {};
+    const deepseek = isOfficialDeepSeek(config.apiBase);
+    const effort = config.reasoningEffort ?? defaultEffort;
+    const useResponses = official && responsesModels.includes(model);
+    const route = useResponses ? "responses" : "chat/completions";
+    const url = new URL(`${config.apiBase.trim().replace(/\/+$/, "")}/${route}`);
+    const limit = config.maxTokens ?? 2000;
     const isLocal =
       url.hostname === "localhost" ||
       url.hostname === "127.0.0.1" ||
-      url.hostname === "::1" ||
-      url.hostname.startsWith("192.168.") ||
-      url.hostname.startsWith("10.");
+      url.hostname === "[::1]" ||
+      /^(?:192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+)$/.test(url.hostname);
 
     const axiosConfig: any = {
       headers: {
@@ -257,27 +300,51 @@ export class OpenAI extends BaseTranslator<OpenAIConfig> {
     };
 
     if (isLocal) {
-      axiosConfig.httpAgent = new http.Agent();
-      axiosConfig.httpsAgent = new https.Agent({ rejectUnauthorized: false });
+      axiosConfig.httpAgent = http.globalAgent;
+      axiosConfig.httpsAgent = https.globalAgent;
       axiosConfig.proxy = false;
     }
 
-    try {
-      const response = await this.axios.post<OpenAIChatResponse>(
-        apiUrl,
-        requestData,
-        axiosConfig
-      );
-
-      return response.data;
-    } catch (error) {
-      console.error("OpenAI API 调用失败:", error);
-      if (error && typeof error === 'object' && 'response' in error) {
-        console.error("错误响应:", (error as any).response.data);
-        throw new TranslateError("API_SERVER_ERROR");
+    const post = async <T>(body: object): Promise<T> => {
+      try {
+        return (await this.axios.post<T>(url.href, body, axiosConfig)).data;
+      } catch (error) {
+        if (error?.response) {
+          const status = error.response.status;
+          const summary = httpError(status, error.response.data?.error);
+          if (deepseek) {
+            const hints: Record<number, string> = { 401: "请检查 DeepSeek API Key", 402: "DeepSeek 账户余额不足", 403: "无访问权限", 404: "请刷新模型列表并检查模型 ID 和 API Base", 429: "请求受限，请稍后重试" };
+            if (hints[status]) summary.message += `：${hints[status]}`;
+          }
+          throw summary;
+        }
+        throw new TranslateError(error?.code === "ECONNABORTED" ? "NETWORK_TIMEOUT" : "NETWORK_ERROR");
       }
-      throw new TranslateError("NETWORK_ERROR");
+    };
+
+    if (useResponses) {
+      return responsesText(await post<ResponsesResult>({
+        model, input: prompt, max_output_tokens: limit, store: false, stream: false, ...fast,
+        ...(config.askAI ? { instructions: askAiPrompt } : {}),
+        ...(effort === "default" ? {} : { reasoning: { effort } }),
+      }));
     }
+    const messages: OpenAIChatMessage[] = [];
+    if (config.askAI) messages.push({ role: "system", content: askAiPrompt });
+    messages.push({ role: "user", content: prompt });
+    const body = {
+      model, messages, max_tokens: limit, stream: false, ...fast,
+      ...(!deepseek || effort === "none" ? { temperature: config.temperature ?? 0.3 } : {}),
+      ...(deepseek && effort !== "default" ? (effort === "none"
+        ? { thinking: { type: "disabled" } }
+        : { thinking: { type: "enabled" }, reasoning_effort: effort === "low" || effort === "max" ? effort : "high" }) : {}),
+    };
+    const response = await post<OpenAIChatResponse>(body);
+    const text = response?.choices?.[0]?.message?.content;
+    if (deepseek && response?.choices?.[0]?.finish_reason === "length") throw new Error("DeepSeek 输出额度不足，请增加最大 Token 数或降低思考等级。");
+    if (deepseek && !text) throw new Error("DeepSeek 未返回最终回答，请检查模型或关闭思考后重试。");
+    if (typeof text !== "string" || !text.trim()) throw new TranslateError("API_SERVER_ERROR");
+    return text.trim();
   }
 
   /**
@@ -296,46 +363,20 @@ export class OpenAI extends BaseTranslator<OpenAIConfig> {
     }
 
     // 构建提示词
-    const prompt = this.buildPrompt(text, from, to);
+    const prompt = config.askAI ? text : this.buildPrompt(text, from, to);
 
-    // 调用 OpenAI API
-    const messages: OpenAIChatMessage[] = [
-      {
-        role: "user",
-        content: prompt,
+    const translatedText = await this.callOpenAI(prompt, config);
+    return {
+      text, from, to,
+      origin: {
+        paragraphs: text.split(/\n+/),
+        tts: (await this.textToSpeech(text, from)) || "",
       },
-    ];
-
-    try {
-      const response = await this.callOpenAI(messages, config);
-
-      if (
-        !response.choices ||
-        response.choices.length === 0 ||
-        !response.choices[0].message
-      ) {
-        console.error("OpenAI API 响应格式异常:", response);
-        throw new TranslateError("API_SERVER_ERROR");
-      }
-
-      const translatedText = response.choices[0].message.content.trim();
-      
-      return {
-        text: text,
-        from: from,
-        to: to,
-        origin: {
-          paragraphs: text.split(/\n+/),
-          tts: (await this.textToSpeech(text, from)) || "",
-        },
-        trans: {
-          paragraphs: translatedText.split(/\n+/),
-          tts: (await this.textToSpeech(translatedText, to)) || "",
-        },
-      };
-    } catch (error) {
-      throw error;
-    }
+      trans: {
+        paragraphs: translatedText.split(/\n+/),
+        tts: (await this.textToSpeech(translatedText, to)) || "",
+      },
+    };
   }
 
   /**

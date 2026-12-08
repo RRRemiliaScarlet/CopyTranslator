@@ -4,6 +4,7 @@
  */
 
 import { axios } from "./proxy";
+import { deepSeekModels } from "./openai-models";
 
 export interface ModelInfo {
   id: string;
@@ -57,7 +58,6 @@ export async function fetchModels(
       throw new Error("API 返回格式不正确");
     }
   } catch (error) {
-    console.error("[模型获取] 失败:", error);
     
     // 提供更友好的错误信息
     if (error.response) {
@@ -95,7 +95,7 @@ export function getRecommendedModels(provider: string): string[] {
       "gpt-3.5-turbo-16k",
     ],
     azure: ["gpt-4", "gpt-35-turbo"],
-    deepseek: ["deepseek-chat", "deepseek-coder"],
+    deepseek: deepSeekModels,
     moonshot: ["moonshot-v1-8k", "moonshot-v1-32k", "moonshot-v1-128k"],
     zhipu: ["glm-4", "glm-3-turbo"],
     dashscope: ["qwen-turbo", "qwen-plus", "qwen-max", "qwen-max-longcontext"],

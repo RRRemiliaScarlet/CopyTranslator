@@ -1,4 +1,5 @@
 import { ProviderTemplate } from "./types";
+import { deepSeekModels, responsesModels } from "./openai-models";
 
 /**
  * 预定义的供应商模板
@@ -24,6 +25,7 @@ export const providerTemplates: ProviderTemplate[] = [
     recommendedModels: [
       "gpt-4o",
       "gpt-4o-mini",
+      ...responsesModels,
       "gpt-4-turbo",
       "gpt-4",
       "gpt-3.5-turbo",
@@ -47,7 +49,7 @@ export const providerTemplates: ProviderTemplate[] = [
     type: "deepseek",
     name: "DeepSeek(深度求索)",
     apiBase: "https://api.deepseek.com/v1",
-    recommendedModels: ["deepseek-chat", "deepseek-coder"],
+    recommendedModels: deepSeekModels,
     icon: "mdi-brain",
     image: "deepseek.svg",
     docUrl: "https://platform.deepseek.com/api-docs",

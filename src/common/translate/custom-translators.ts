@@ -144,6 +144,8 @@ export class CustomTranslatorManager {
         apiKey: provider.apiKey,
         model: modelName,
         temperature: config.temperature,
+        reasoningEffort: config.reasoningEffort,
+        fastMode: config.fastMode,
         maxTokens: config.maxTokens,
         prompt: config.prompt,
       };

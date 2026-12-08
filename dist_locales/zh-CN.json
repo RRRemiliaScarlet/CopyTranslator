@@ -260,7 +260,7 @@
     "<tip>v12TranslatorManager": "翻译器管理已改为表格布局，支持分组与拖拽排序。",
     "<tip>v12ContentStyle": "设置->外观可调整内容内边距与行高。",
     "<tip>v12Ocr": "设置->OCR 提供 OCR 开关与配置（百度 OCR/PP-OCR）。",
-    "<tip>v12Proxy": "设置->网络代理支持 HTTP/SOCKS5，用于访问受限服务。",
+    "<tip>v12Proxy": "设置 → 网络代理支持 HTTP、HTTPS 和 SOCKS5，也适用于远程 AI 翻译。",
     "<tip>v12Portable": "可执行文件旁的 copytranslator 文件夹可启用便携模式。",
     "actionSortPrompt": "你可以通过拖拽来对这些按钮进行排序",
     "listenClipboardMode": "监听剪贴板模式",
@@ -293,6 +293,15 @@
     "model": "模型",
     "advancedConfig": "高级配置",
     "temperature": "温度",
+    "reasoningEffort": "推理等级",
+    "reasoningEffortHint": "普通翻译默认 none。Ask AI 使用其设置页的思考等级。",
+    "fastMode": "Fast 优先处理（支持的 OpenAI 模型，可能额外计费）",
+    "askAiEnabled": "用模型按钮右键切换 Ask AI",
+    "askAiButton": "点击选择引擎，右键切换翻译 / Ask AI",
+    "askAiEffort": "Ask AI 默认思考等级",
+    "askAiHint": "右键进入后，当前和后续文本都会交给选定的 AI 模型简短回答；再次右键恢复翻译。普通引擎始终翻译。",
+    "modelDefaultEffort": "模型默认",
+    "chatTemperature": "温度（Chat Completions 模型）",
     "maxTokens": "最大令牌数",
     "customPrompt": "自定义提示词",
     "promptPlaceholder": "输入自定义提示词，留空使用默认",
@@ -342,5 +351,5 @@
     "proxyProtocol": "协议",
     "proxyUsername": "用户名",
     "proxyPassword": "密码",
-    "networkProxyPrompt": "设置 HTTP/SOCKS5 代理"
+    "networkProxyPrompt": "协议指连接代理的方式。HTTP 代理也能访问 HTTPS 网站；仅当代理端口本身使用 TLS 时才选 HTTPS。"
 }

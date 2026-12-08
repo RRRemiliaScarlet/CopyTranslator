@@ -374,5 +374,14 @@
     "contentPadding": "Content Padding",
     "<tooltip>contentPadding": "Set padding for source/result areas",
     "contentLineHeight": "Content Line Height",
-    "<tooltip>contentLineHeight": "Set line height for source/result areas"
+    "<tooltip>contentLineHeight": "Set line height for source/result areas",
+    "reasoningEffort": "Reasoning effort",
+    "reasoningEffortHint": "For official Luna and Terra models. Higher effort can use more time and output tokens.",
+    "modelDefaultEffort": "Model default",
+    "chatTemperature": "Temperature (Chat Completions models)",
+    "fastMode": "Fast processing (supported OpenAI models; additional charges may apply)",
+    "askAiEnabled": "Right-click the engine button to toggle Ask AI",
+    "askAiButton": "Click to select an engine; right-click to toggle translation / Ask AI",
+    "askAiEffort": "Ask AI reasoning effort",
+    "askAiHint": "Ask AI answers current and subsequent inputs with the selected AI model until you right-click again. Other engines continue translating."
 }

@@ -208,9 +208,20 @@
                   {{ trans["advancedConfig"] || "高级配置" }}
                 </v-expansion-panel-header>
                 <v-expansion-panel-content>
-                  <div class="mt-2">
+                  <v-switch v-if="showFast" v-model="providerForm.config.fastMode" :label="trans.fastMode" dense />
+                  <v-select
+                    v-if="showReasoning"
+                    v-model="providerForm.config.reasoningEffort"
+                    :items="effortItems"
+                    :label="trans['reasoningEffort']"
+                    :hint="trans['reasoningEffortHint']"
+                    persistent-hint
+                    outlined
+                    dense
+                  ></v-select>
+                  <div v-if="showTemperature" class="mt-2">
                     <label class="caption">
-                      {{ trans["temperature"] || "温度" }}: {{ providerForm.config.temperature }}
+                      {{ showReasoning ? trans["chatTemperature"] : trans["temperature"] }}: {{ providerForm.config.temperature }}
                     </label>
                     <v-slider
                       v-model="providerForm.config.temperature"
@@ -331,6 +342,7 @@
 import { Component, Vue } from "vue-property-decorator";
 import { customTranslatorManager } from "@/common/translate/custom-translators";
 import { fetchModels } from "@/common/translate/model-fetcher";
+import { defaultEffort, isOfficialDeepSeek, isOfficialOpenAI, reasoningEfforts, responsesModels } from "@/common/translate/openai-models";
 import { ProviderConfig } from "@/common/translate/types";
 import { providerTemplates, getProviderTemplate } from "@/common/translate/provider-templates";
 import eventBus from "@/common/event-bus";
@@ -340,6 +352,8 @@ interface ProviderWithUI extends ProviderConfig {
   fetchingModels?: boolean;
   modelFetchError?: string;
 }
+
+const defaultSettings = { temperature: 0.3, reasoningEffort: defaultEffort, fastMode: false, maxTokens: 4000, prompt: "" };
 
 @Component
 export default class CustomTranslatorManagerView extends Vue {
@@ -370,11 +384,7 @@ export default class CustomTranslatorManagerView extends Vue {
     apiBase: "https://",
     apiKey: "",
     enabledModels: [],
-    config: {
-      temperature: 0.3,
-      maxTokens: 4000,
-      prompt: "",
-    },
+    config: { ...defaultSettings },
     enabled: true,
   };
 
@@ -404,11 +414,32 @@ export default class CustomTranslatorManagerView extends Vue {
   }
 
   get temperatureDesc(): string {
-    const temp = this.providerForm.config?.temperature || 0.3;
+    const temp = this.providerForm.config?.temperature ?? 0.3;
     if (temp < 0.2) return this.trans["temperatureDesc0"] || "更精确，更确定";
     if (temp < 0.5) return this.trans["temperatureDesc1"] || "平衡";
     if (temp < 0.8) return this.trans["temperatureDesc2"] || "更有创意";
     return this.trans["temperatureDesc3"] || "非常有创意，可能不稳定";
+  }
+
+  get showFast(): boolean { return isOfficialOpenAI(this.providerForm.apiBase); }
+
+  get showReasoning(): boolean {
+    if (isOfficialDeepSeek(this.providerForm.apiBase)) return true;
+    const models = this.providerForm.enabledModels;
+    return isOfficialOpenAI(this.providerForm.apiBase) &&
+      (!models.length || models.some(model => responsesModels.includes(model)));
+  }
+
+  get showTemperature(): boolean {
+    const models = this.providerForm.enabledModels;
+    return !this.showReasoning || !models.length || models.some(model => !responsesModels.includes(model));
+  }
+
+  get effortItems() {
+    const options: readonly string[] = isOfficialDeepSeek(this.providerForm.apiBase) ? ["default", "none", "low", "high", "max"] : reasoningEfforts;
+    return options.map(value => ({
+      value, text: value === "default" ? this.trans["modelDefaultEffort"] : value,
+    }));
   }
 
   mounted() {
@@ -487,6 +518,7 @@ export default class CustomTranslatorManagerView extends Vue {
   editProvider(provider: ProviderConfig) {
     this.editingProvider = provider;
     this.providerForm = JSON.parse(JSON.stringify(provider));
+    this.providerForm.config = { ...defaultSettings, ...this.providerForm.config };
     this.selectedTemplate = "";
     this.showAddProviderDialog = true;
   }
@@ -503,11 +535,7 @@ export default class CustomTranslatorManagerView extends Vue {
   saveProvider() {
     // 确保有必要字段
     if (!this.providerForm.config) {
-      this.providerForm.config = {
-        temperature: 0.3,
-        maxTokens: 4000,
-        prompt: "",
-      };
+      this.providerForm.config = { ...defaultSettings };
     }
 
     if (this.editingProvider) {
@@ -555,11 +583,7 @@ export default class CustomTranslatorManagerView extends Vue {
       apiBase: "https://",
       apiKey: "",
       enabledModels: [],
-      config: {
-        temperature: 0.3,
-        maxTokens: 4000,
-        prompt: "",
-      },
+      config: { ...defaultSettings },
       enabled: true,
     };
     this.selectedTemplate = "";
